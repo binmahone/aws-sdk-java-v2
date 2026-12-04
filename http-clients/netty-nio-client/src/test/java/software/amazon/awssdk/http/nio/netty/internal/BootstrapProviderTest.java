@@ -21,6 +21,7 @@ import static software.amazon.awssdk.http.SdkHttpConfigurationOption.TCP_KEEPALI
 
 import io.netty.bootstrap.Bootstrap;
 import io.netty.channel.ChannelOption;
+import io.netty.resolver.DefaultAddressResolverGroup;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import org.junit.Test;
@@ -62,6 +63,28 @@ public class BootstrapProviderTest {
         InetSocketAddress inetSocketAddress = (InetSocketAddress)socketAddress;
 
         assertThat(inetSocketAddress.isUnresolved()).isTrue();
+    }
+
+    @Test
+    public void createBootstrap_withAddressResolverGroup_usesItEvenWhenNonBlockingDnsIsRequested() {
+        BootstrapProvider provider =
+            new BootstrapProvider(SdkEventLoopGroup.builder().build(),
+                                  new NettyConfiguration(GLOBAL_HTTP_DEFAULTS),
+                                  new SdkChannelOptions(),
+                                  DefaultAddressResolverGroup.INSTANCE);
+
+        Bootstrap bootstrap = provider.createBootstrap("some-awesome-service-1234.amazonaws.com", 443, true);
+
+        assertThat(bootstrap.config().resolver()).isSameAs(DefaultAddressResolverGroup.INSTANCE);
+        assertThat(((InetSocketAddress) bootstrap.config().remoteAddress()).isUnresolved()).isTrue();
+    }
+
+    @Test
+    public void createBootstrapNonBlockingDns_withoutAddressResolverGroup_usesDnsResolver() {
+        Bootstrap bootstrap = bootstrapProvider.createBootstrap("some-awesome-service-1234.amazonaws.com", 443, true);
+
+        assertThat(bootstrap.config().resolver().getClass().getName())
+            .isEqualTo("io.netty.resolver.dns.DnsAddressResolverGroup");
     }
 
     @Test

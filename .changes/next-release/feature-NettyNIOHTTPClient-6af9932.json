@@ -1,0 +1,6 @@
+{
+    "type": "feature",
+    "category": "Netty NIO HTTP Client",
+    "description": "Added NettyNioAsyncHttpClient.Builder#addressResolverGroup(AddressResolverGroup) to resolve the remote host of new connections with a caller-owned Netty resolver, for example to spread connections across all DNS answers for an endpoint.",
+    "contributor": "binmahone"
+}

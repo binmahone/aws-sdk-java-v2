@@ -28,6 +28,8 @@ import io.netty.channel.ChannelOption;
 import io.netty.channel.EventLoopGroup;
 import io.netty.handler.ssl.SslContext;
 import io.netty.handler.ssl.SslProvider;
+import io.netty.resolver.AddressResolverGroup;
+import java.net.InetSocketAddress;
 import java.net.SocketOptions;
 import java.net.URI;
 import java.time.Duration;
@@ -115,6 +117,7 @@ public final class NettyNioAsyncHttpClient implements SdkAsyncHttpClient {
                                              .sslProvider(sslProvider)
                                              .proxyConfiguration(builder.proxyConfiguration)
                                              .useNonBlockingDnsResolver(builder.useNonBlockingDnsResolver)
+                                             .addressResolverGroup(builder.addressResolverGroup)
                                              .build();
     }
 
@@ -574,6 +577,18 @@ public final class NettyNioAsyncHttpClient implements SdkAsyncHttpClient {
          * @return the builder for method chaining.
          */
         Builder http1MaxChunkSize(Integer http1MaxChunkSize);
+
+        /**
+         * Sets the Netty address resolver group that resolves the remote host of each new connection.
+         * <p>
+         * A custom resolver can, for example, spread new connections across all of the addresses that DNS returns for an
+         * endpoint, instead of connecting to the first one. The caller owns the resolver group and must close it after closing
+         * this client. When set, it takes precedence over {@link #useNonBlockingDnsResolver(Boolean)}.
+         *
+         * @param addressResolverGroup The resolver group to use for new connections.
+         * @return the builder for method chaining.
+         */
+        Builder addressResolverGroup(AddressResolverGroup<InetSocketAddress> addressResolverGroup);
     }
 
     /**
@@ -592,6 +607,7 @@ public final class NettyNioAsyncHttpClient implements SdkAsyncHttpClient {
         private SslProvider sslProvider;
         private ProxyConfiguration proxyConfiguration = ProxyConfiguration.builder().build();
         private Boolean useNonBlockingDnsResolver;
+        private AddressResolverGroup<InetSocketAddress> addressResolverGroup;
         private ProtocolNegotiation protocolNegotiation;
 
         private DefaultBuilder() {
@@ -844,6 +860,16 @@ public final class NettyNioAsyncHttpClient implements SdkAsyncHttpClient {
 
         public void setHttp1MaxChunkSize(Integer http1MaxChunkSize) {
             http1MaxChunkSize(http1MaxChunkSize);
+        }
+
+        @Override
+        public Builder addressResolverGroup(AddressResolverGroup<InetSocketAddress> addressResolverGroup) {
+            this.addressResolverGroup = addressResolverGroup;
+            return this;
+        }
+
+        public void setAddressResolverGroup(AddressResolverGroup<InetSocketAddress> addressResolverGroup) {
+            addressResolverGroup(addressResolverGroup);
         }
 
         @Override

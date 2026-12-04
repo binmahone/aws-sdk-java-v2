@@ -17,6 +17,7 @@ package software.amazon.awssdk.http.nio.netty.internal;
 
 import io.netty.bootstrap.Bootstrap;
 import io.netty.channel.ChannelOption;
+import io.netty.resolver.AddressResolverGroup;
 import java.net.InetSocketAddress;
 import software.amazon.awssdk.annotations.SdkInternalApi;
 import software.amazon.awssdk.http.nio.netty.SdkEventLoopGroup;
@@ -31,14 +32,23 @@ public class BootstrapProvider {
     private final SdkEventLoopGroup sdkEventLoopGroup;
     private final NettyConfiguration nettyConfiguration;
     private final SdkChannelOptions sdkChannelOptions;
+    private final AddressResolverGroup<InetSocketAddress> addressResolverGroup;
 
 
     BootstrapProvider(SdkEventLoopGroup sdkEventLoopGroup,
                       NettyConfiguration nettyConfiguration,
                       SdkChannelOptions sdkChannelOptions) {
+        this(sdkEventLoopGroup, nettyConfiguration, sdkChannelOptions, null);
+    }
+
+    BootstrapProvider(SdkEventLoopGroup sdkEventLoopGroup,
+                      NettyConfiguration nettyConfiguration,
+                      SdkChannelOptions sdkChannelOptions,
+                      AddressResolverGroup<InetSocketAddress> addressResolverGroup) {
         this.sdkEventLoopGroup = sdkEventLoopGroup;
         this.nettyConfiguration = nettyConfiguration;
         this.sdkChannelOptions = sdkChannelOptions;
+        this.addressResolverGroup = addressResolverGroup;
     }
 
     /**
@@ -47,7 +57,8 @@ public class BootstrapProvider {
      * @param host                      The unresolved remote hostname
      * @param port                      The remote port
      * @param useNonBlockingDnsResolver If true, uses the default non-blocking DNS resolver from Netty. Otherwise, the default
-     *                                  JDK blocking DNS resolver will be used.
+     *                                  JDK blocking DNS resolver will be used. Ignored when this provider was created with an
+     *                                  address resolver group.
      * @return A newly created Bootstrap using the configuration this provider was initialized with, and having an unresolved
      * remote address.
      */
@@ -60,7 +71,9 @@ public class BootstrapProvider {
                 .option(ChannelOption.SO_KEEPALIVE, nettyConfiguration.tcpKeepAlive())
                 .remoteAddress(InetSocketAddress.createUnresolved(host, port));
 
-        if (Boolean.TRUE.equals(useNonBlockingDnsResolver)) {
+        if (addressResolverGroup != null) {
+            bootstrap.resolver(addressResolverGroup);
+        } else if (Boolean.TRUE.equals(useNonBlockingDnsResolver)) {
             bootstrap.resolver(DnsResolverLoader.init(sdkEventLoopGroup.datagramChannelFactory()));
         }
 
