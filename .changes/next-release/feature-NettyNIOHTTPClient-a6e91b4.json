@@ -1,0 +1,6 @@
+{
+    "type": "feature",
+    "category": "Netty NIO HTTP Client",
+    "description": "Added NettyNioAsyncHttpClient.Builder#http1MaxChunkSize(Integer) to configure the maximum size of the response body chunks that the HTTP/1.1 decoder emits.",
+    "contributor": "binmahone"
+}

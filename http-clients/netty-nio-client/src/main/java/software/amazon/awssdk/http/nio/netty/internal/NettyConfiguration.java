@@ -41,6 +41,10 @@ public final class NettyConfiguration {
     public static final int EVENTLOOP_SHUTDOWN_TIMEOUT_SECONDS = 15;
     public static final int EVENTLOOP_SHUTDOWN_FUTURE_TIMEOUT_SECONDS = 16;
     public static final int HTTP2_CONNECTION_PING_TIMEOUT_SECONDS = 5;
+    public static final int DEFAULT_HTTP1_MAX_CHUNK_SIZE = 8192;
+
+    public static final AttributeMap.Key<Integer> HTTP1_MAX_CHUNK_SIZE = new AttributeMap.Key<Integer>(Integer.class) {
+    };
 
     private final AttributeMap configuration;
 
@@ -50,6 +54,11 @@ public final class NettyConfiguration {
 
     public <T> T attribute(AttributeMap.Key<T> key) {
         return configuration.get(key);
+    }
+
+    public int http1MaxChunkSize() {
+        Integer value = configuration.get(HTTP1_MAX_CHUNK_SIZE);
+        return value == null ? DEFAULT_HTTP1_MAX_CHUNK_SIZE : value;
     }
 
     public int connectTimeoutMillis() {

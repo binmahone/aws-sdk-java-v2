@@ -563,6 +563,17 @@ public final class NettyNioAsyncHttpClient implements SdkAsyncHttpClient {
          * See https://netty.io/news/2016/05/26/4-1-0-Final.html
          */
         Builder useNonBlockingDnsResolver(Boolean useNonBlockingDnsResolver);
+
+        /**
+         * Sets the maximum number of bytes in each response body chunk that the HTTP/1.1 decoder emits.
+         * <p>
+         * Larger chunks reduce the number of buffers and callbacks needed to deliver a large response body. The value only
+         * applies to HTTP/1.1 connections; HTTP/2 frame sizes are negotiated with the server. The default is 8192 bytes.
+         *
+         * @param http1MaxChunkSize The maximum chunk size in bytes. Must be positive.
+         * @return the builder for method chaining.
+         */
+        Builder http1MaxChunkSize(Integer http1MaxChunkSize);
     }
 
     /**
@@ -820,6 +831,19 @@ public final class NettyNioAsyncHttpClient implements SdkAsyncHttpClient {
 
         public void setUseNonBlockingDnsResolver(Boolean useNonBlockingDnsResolver) {
             useNonBlockingDnsResolver(useNonBlockingDnsResolver);
+        }
+
+        @Override
+        public Builder http1MaxChunkSize(Integer http1MaxChunkSize) {
+            if (http1MaxChunkSize != null) {
+                Validate.isPositive(http1MaxChunkSize, "http1MaxChunkSize");
+            }
+            standardOptions.put(NettyConfiguration.HTTP1_MAX_CHUNK_SIZE, http1MaxChunkSize);
+            return this;
+        }
+
+        public void setHttp1MaxChunkSize(Integer http1MaxChunkSize) {
+            http1MaxChunkSize(http1MaxChunkSize);
         }
 
         @Override

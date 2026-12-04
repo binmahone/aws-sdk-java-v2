@@ -32,6 +32,7 @@ import io.netty.channel.ChannelPipeline;
 import io.netty.channel.pool.AbstractChannelPoolHandler;
 import io.netty.channel.pool.ChannelPool;
 import io.netty.handler.codec.http.HttpClientCodec;
+import io.netty.handler.codec.http.HttpDecoderConfig;
 import io.netty.handler.codec.http2.Http2FrameCodec;
 import io.netty.handler.codec.http2.Http2FrameCodecBuilder;
 import io.netty.handler.codec.http2.Http2FrameLogger;
@@ -178,7 +179,10 @@ public final class ChannelPipelineInitializer extends AbstractChannelPoolHandler
     }
 
     private void configureHttp11(Channel ch, ChannelPipeline pipeline) {
-        pipeline.addLast(new HttpClientCodec());
+        HttpDecoderConfig decoderConfig = new HttpDecoderConfig().setMaxChunkSize(configuration.http1MaxChunkSize());
+        pipeline.addLast(new HttpClientCodec(decoderConfig,
+                                             HttpClientCodec.DEFAULT_PARSE_HTTP_AFTER_CONNECT_REQUEST,
+                                             HttpClientCodec.DEFAULT_FAIL_ON_MISSING_RESPONSE));
         ch.attr(PROTOCOL_FUTURE).get().complete(Protocol.HTTP1_1);
     }
 
