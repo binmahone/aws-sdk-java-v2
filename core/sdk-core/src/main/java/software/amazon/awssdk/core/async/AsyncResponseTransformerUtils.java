@@ -37,6 +37,12 @@ public final class AsyncResponseTransformerUtils {
             responseTransformer,
             new AsyncResponseTransformerListener<ResponseT>() {
                 @Override
+                public boolean consumesResponseBodySynchronously() {
+                    // Only terminal signals are observed; body buffers are never read or kept.
+                    return true;
+                }
+
+                @Override
                 public void transformerExceptionOccurred(Throwable t) {
                     future.completeExceptionally(t);
                 }

@@ -35,8 +35,10 @@ import org.reactivestreams.Publisher;
 import software.amazon.awssdk.core.SdkRequest;
 import software.amazon.awssdk.core.SdkResponse;
 import software.amazon.awssdk.core.async.AsyncResponseTransformer;
+import software.amazon.awssdk.core.async.AsyncResponseTransformerUtils;
 import software.amazon.awssdk.core.async.DrainingSubscriber;
 import software.amazon.awssdk.core.async.SdkPublisher;
+import software.amazon.awssdk.core.async.listener.AsyncResponseTransformerListener;
 import software.amazon.awssdk.core.client.config.SdkClientConfiguration;
 import software.amazon.awssdk.core.client.config.SdkClientOption;
 import software.amazon.awssdk.core.exception.SdkServiceException;
@@ -79,6 +81,28 @@ class AsyncClientHandlerSynchronousResponseBodyTest {
         Observation observation = execute(200, new DrainingTransformer(true), Collections.emptyList());
 
         assertThat(observation.atSubscription).isTrue();
+    }
+
+    @Test
+    void execute_whenTransformerIsWrappedForEndOfStreamLikeGeneratedClients_httpClientMayLendBuffers() throws Exception {
+        AsyncResponseTransformer<SdkResponse, Void> wrapped =
+            AsyncResponseTransformerUtils.wrapWithEndOfStreamFuture(new DrainingTransformer(true)).left();
+
+        Observation observation = execute(200, wrapped, Collections.emptyList());
+
+        assertThat(observation.atSubscription).isTrue();
+    }
+
+    @Test
+    void execute_whenTransformerIsWrappedWithDefaultListener_httpClientMustNotLendBuffers() throws Exception {
+        AsyncResponseTransformer<SdkResponse, Void> wrapped =
+            AsyncResponseTransformerListener.wrap(new DrainingTransformer(true),
+                                                  new AsyncResponseTransformerListener<SdkResponse>() {
+                                                  });
+
+        Observation observation = execute(200, wrapped, Collections.emptyList());
+
+        assertThat(observation.atSubscription).isFalse();
     }
 
     @Test

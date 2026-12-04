@@ -35,6 +35,20 @@ import software.amazon.awssdk.utils.Validate;
  */
 @SdkProtectedApi
 public interface AsyncResponseTransformerListener<ResponseT> extends PublisherListener<ByteBuffer> {
+    /**
+     * Returns whether this listener finishes with each response body {@link ByteBuffer} passed to
+     * {@link #subscriberOnNext(Object)} before that call returns, and keeps no reference to the buffer or to any view of it.
+     *
+     * <p>A transformer wrapped with {@link #wrap(AsyncResponseTransformer, AsyncResponseTransformerListener)} reports
+     * {@link AsyncResponseTransformer#consumesResponseBodySynchronously()} as {@code true} only when both this listener and
+     * the wrapped transformer return {@code true}.
+     *
+     * @return {@code true} if this listener does not keep response body buffers; the default is {@code false}
+     */
+    default boolean consumesResponseBodySynchronously() {
+        return false;
+    }
+
 
     /**
      * Invoked before {@link AsyncResponseTransformer#onResponse(Object)}
@@ -90,6 +104,11 @@ public interface AsyncResponseTransformerListener<ResponseT> extends PublisherLi
         public void onResponse(ResponseT response) {
             invoke(() -> listener.transformerOnResponse(response), "transformerOnResponse");
             delegate.onResponse(response);
+        }
+
+        @Override
+        public boolean consumesResponseBodySynchronously() {
+            return delegate.consumesResponseBodySynchronously() && listener.consumesResponseBodySynchronously();
         }
 
         @Override
