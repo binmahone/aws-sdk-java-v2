@@ -26,6 +26,7 @@ import static software.amazon.awssdk.http.nio.netty.internal.ChannelAttributeKey
 import static software.amazon.awssdk.http.nio.netty.internal.ChannelAttributeKey.PROTOCOL_FUTURE;
 import static software.amazon.awssdk.http.nio.netty.internal.ChannelAttributeKey.REQUEST_CONTEXT_KEY;
 
+import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufAllocator;
 import io.netty.buffer.EmptyByteBuf;
 import io.netty.buffer.Unpooled;
@@ -42,6 +43,8 @@ import io.reactivex.Flowable;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import org.junit.Before;
 import org.junit.Test;
@@ -313,6 +316,102 @@ public class PublisherAdapterTest {
 
         verify(ctx).close();
         verify(channelPool).release(channel);
+    }
+
+    @Test
+    public void lendingHandler_subscriberReadsNettyBufferThatIsReleasedAfterOnNext() {
+        when(responseHandler.consumesResponseBodySynchronously()).thenReturn(true);
+        ByteBuf content = Unpooled.directBuffer(4).writeBytes(new byte[] {1, 2, 3, 4});
+
+        RecordingSubscriber subscriber = subscribe(content);
+
+        assertThat(subscriber.refCountsDuringOnNext).containsExactly(1);
+        assertThat(subscriber.directBuffers).containsExactly(true);
+        assertThat(subscriber.bytes).containsExactly(new byte[] {1, 2, 3, 4});
+        assertThat(subscriber.isCompleted).isTrue();
+        assertThat(content.refCnt()).isZero();
+    }
+
+    @Test
+    public void defaultHandler_subscriberReadsCopyMadeBeforeNettyBufferIsReleased() {
+        ByteBuf content = Unpooled.directBuffer(4).writeBytes(new byte[] {1, 2, 3, 4});
+
+        RecordingSubscriber subscriber = subscribe(content);
+
+        assertThat(subscriber.refCountsDuringOnNext).containsExactly(0);
+        assertThat(subscriber.directBuffers).containsExactly(false);
+        assertThat(subscriber.bytes).containsExactly(new byte[] {1, 2, 3, 4});
+        assertThat(subscriber.isCompleted).isTrue();
+        assertThat(content.refCnt()).isZero();
+    }
+
+    @Test
+    public void lendingHandler_subscriberOnNextThrows_releasesNettyBufferAndNotifiesHandler() {
+        when(responseHandler.consumesResponseBodySynchronously()).thenReturn(true);
+        ByteBuf content = Unpooled.directBuffer(4).writeBytes(new byte[] {1, 2, 3, 4});
+        RuntimeException failure = new RuntimeException("onNext failure");
+        StreamedHttpResponse streamedResponse =
+            new DefaultStreamedHttpResponse(HttpVersion.HTTP_1_1, HttpResponseStatus.OK,
+                                            Flowable.just(new DefaultHttpContent(content)));
+        ResponseHandler.PublisherAdapter publisherAdapter =
+            new ResponseHandler.PublisherAdapter(streamedResponse, ctx, requestContext, executeFuture);
+
+        publisherAdapter.subscribe(new RecordingSubscriber(content) {
+            @Override
+            public void onNext(ByteBuffer byteBuffer) {
+                throw failure;
+            }
+        });
+
+        assertThat(content.refCnt()).isZero();
+        verify(responseHandler).onError(failure);
+        assertThat(executeFuture).isCompletedExceptionally();
+    }
+
+    private RecordingSubscriber subscribe(ByteBuf content) {
+        StreamedHttpResponse streamedResponse =
+            new DefaultStreamedHttpResponse(HttpVersion.HTTP_1_1, HttpResponseStatus.OK,
+                                            Flowable.just(new DefaultHttpContent(content)));
+        ResponseHandler.PublisherAdapter publisherAdapter =
+            new ResponseHandler.PublisherAdapter(streamedResponse, ctx, requestContext, executeFuture);
+        RecordingSubscriber subscriber = new RecordingSubscriber(content);
+        publisherAdapter.subscribe(subscriber);
+        return subscriber;
+    }
+
+    private static class RecordingSubscriber implements Subscriber<ByteBuffer> {
+        private final ByteBuf content;
+        private final List<Integer> refCountsDuringOnNext = new ArrayList<>();
+        private final List<Boolean> directBuffers = new ArrayList<>();
+        private final List<byte[]> bytes = new ArrayList<>();
+        private boolean isCompleted;
+
+        private RecordingSubscriber(ByteBuf content) {
+            this.content = content;
+        }
+
+        @Override
+        public void onSubscribe(Subscription subscription) {
+            subscription.request(Long.MAX_VALUE);
+        }
+
+        @Override
+        public void onNext(ByteBuffer byteBuffer) {
+            refCountsDuringOnNext.add(content.refCnt());
+            directBuffers.add(byteBuffer.isDirect());
+            byte[] data = new byte[byteBuffer.remaining()];
+            byteBuffer.get(data);
+            bytes.add(data);
+        }
+
+        @Override
+        public void onError(Throwable t) {
+        }
+
+        @Override
+        public void onComplete() {
+            isCompleted = true;
+        }
     }
 
     static final class TestSubscriber implements Subscriber<ByteBuffer> {

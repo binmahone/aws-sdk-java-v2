@@ -26,6 +26,26 @@ import software.amazon.awssdk.http.SdkHttpResponse;
 @SdkPublicApi
 public interface SdkAsyncHttpResponseHandler {
     /**
+     * Returns whether this handler finishes with each response body {@link ByteBuffer} before the {@code onNext} call that
+     * delivers it returns.
+     *
+     * <p>When this returns {@code true}, an HTTP client may deliver buffers that it reuses or releases as soon as
+     * {@code onNext} returns, instead of copying each chunk of the body into a new buffer. The handler, and every publisher,
+     * subscriber and listener it uses for the response body, must not keep the buffer or any view of it, such as a duplicate
+     * or a slice, after {@code onNext} returns, and must not pass it to another thread. Data that must outlive the callback
+     * has to be copied.
+     *
+     * <p>HTTP clients call this method when the response body publisher is subscribed to, after {@link #onStream(Publisher)}
+     * has been invoked. HTTP clients that cannot lend buffers ignore it.
+     *
+     * @return {@code true} if response body buffers may become invalid as soon as each {@code onNext} call returns; the
+     * default is {@code false}
+     */
+    default boolean consumesResponseBodySynchronously() {
+        return false;
+    }
+
+    /**
      * Called when the headers have been received.
      *
      * @param headers The headers.

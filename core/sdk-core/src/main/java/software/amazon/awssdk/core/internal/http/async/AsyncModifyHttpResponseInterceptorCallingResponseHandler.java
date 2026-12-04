@@ -35,6 +35,7 @@ import software.amazon.awssdk.http.SdkHttpResponse;
 public final class AsyncModifyHttpResponseInterceptorCallingResponseHandler<T> implements TransformingAsyncResponseHandler<T> {
     private final TransformingAsyncResponseHandler<T> delegate;
     private final ExecutionContext context;
+    private volatile boolean responsePublisherReplaced = true;
 
     public AsyncModifyHttpResponseInterceptorCallingResponseHandler(TransformingAsyncResponseHandler<T> delegate,
                                                                     ExecutionContext context) {
@@ -64,6 +65,12 @@ public final class AsyncModifyHttpResponseInterceptorCallingResponseHandler<T> i
     }
 
     @Override
+    public boolean consumesResponseBodySynchronously() {
+        // A replacement publisher from an interceptor may buffer or hand off elements, so it gets owned copies.
+        return !responsePublisherReplaced && delegate.consumesResponseBodySynchronously();
+    }
+
+    @Override
     public void onStream(Publisher<ByteBuffer> publisher) {
         Optional<Publisher<ByteBuffer>> newPublisher = context.interceptorChain()
                                                               .modifyAsyncHttpResponse(context.interceptorContext()
@@ -73,6 +80,7 @@ public final class AsyncModifyHttpResponseInterceptorCallingResponseHandler<T> i
                                                                                        context.executionAttributes())
                                                               .responsePublisher();
 
+        responsePublisherReplaced = newPublisher.isPresent() && newPublisher.get() != publisher;
         delegate.onStream(newPublisher.orElse(publisher));
     }
 

@@ -45,6 +45,11 @@ public abstract class FilterTransformingAsyncHttpResponseHandler<ResultT> implem
     }
 
     @Override
+    public boolean consumesResponseBodySynchronously() {
+        return delegate.consumesResponseBodySynchronously();
+    }
+
+    @Override
     public void onStream(Publisher<ByteBuffer> stream) {
         delegate.onStream(stream);
     }

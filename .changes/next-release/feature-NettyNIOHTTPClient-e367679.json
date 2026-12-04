@@ -1,0 +1,6 @@
+{
+    "type": "feature",
+    "category": "Netty NIO HTTP Client",
+    "description": "Added AsyncResponseTransformer#consumesResponseBodySynchronously(). A transformer that finishes with each response body ByteBuffer before onNext returns can opt in, and the Netty NIO HTTP client then delivers its own buffers instead of copying each chunk into a new heap buffer.",
+    "contributor": "binmahone"
+}

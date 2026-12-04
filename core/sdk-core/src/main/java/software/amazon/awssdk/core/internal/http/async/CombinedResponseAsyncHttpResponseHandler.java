@@ -72,6 +72,17 @@ public final class CombinedResponseAsyncHttpResponseHandler<OutputT>
     }
 
     @Override
+    public boolean consumesResponseBodySynchronously() {
+        // Error responses are buffered by the error handler, so only the success handler can accept lent buffers.
+        CompletableFuture<SdkHttpResponse> headers = headersFuture;
+        return headers != null
+               && headers.isDone()
+               && !headers.isCompletedExceptionally()
+               && headers.join().isSuccessful()
+               && successResponseHandler.consumesResponseBodySynchronously();
+    }
+
+    @Override
     public void onStream(Publisher<ByteBuffer> publisher) {
         Validate.isTrue(headersFuture != null, "onStream() invoked without prepare().");
         Validate.isTrue(headersFuture.isDone(), "headersFuture is still not completed when onStream() is "

@@ -283,6 +283,7 @@ public class ResponseHandler extends SimpleChannelInboundHandler<HttpObject> {
 
         @Override
         public void subscribe(Subscriber<? super ByteBuffer> subscriber) {
+            boolean lendBuffers = requestContext.handler().consumesResponseBodySynchronously();
             response.subscribe(new Subscriber<HttpContent>() {
                 @Override
                 public void onSubscribe(Subscription subscription) {
@@ -322,6 +323,11 @@ public class ResponseHandler extends SimpleChannelInboundHandler<HttpObject> {
                         return;
                     }
 
+                    if (lendBuffers) {
+                        lendContent(httpContent);
+                        return;
+                    }
+
                     // Needed to prevent use-after-free bug if the subscriber's onNext is asynchronous
                     ByteBuffer byteBuffer =
                         tryCatchFinally(() -> copyToByteBuffer(httpContent.content()),
@@ -334,6 +340,19 @@ public class ResponseHandler extends SimpleChannelInboundHandler<HttpObject> {
                     if (byteBuffer != null) {
                         tryCatch(() -> subscriber.onNext(byteBuffer),
                                  this::notifyError);
+                    }
+                }
+
+                private void lendContent(HttpContent httpContent) {
+                    // The handler promised not to use the buffer after onNext returns, so it is released only then.
+                    try {
+                        ByteBuffer byteBuffer = httpContent.content().nioBuffer();
+                        tryCatch(() -> subscriber.onNext(byteBuffer),
+                                 this::notifyError);
+                    } catch (Throwable t) {
+                        onError(t);
+                    } finally {
+                        httpContent.release();
                     }
                 }
 

@@ -99,6 +99,25 @@ import software.amazon.awssdk.utils.internal.EnumUtils;
     saferAlternative = "Prefer the AsyncResponseTransformer.toFile/toBytes/toBlockingInputStream factories.")
 public interface AsyncResponseTransformer<ResponseT, ResultT> {
     /**
+     * Returns whether the subscriber that this transformer attaches in {@link #onStream(SdkPublisher)} finishes with each
+     * {@link ByteBuffer} before the {@code onNext} call that delivers it returns.
+     *
+     * <p>When this returns {@code true}, the SDK allows the HTTP client to lend its own buffers to the subscriber instead of
+     * copying each chunk of the body into a new buffer. The subscriber, and every publisher, subscriber and listener this
+     * transformer uses for the body, must not keep the buffer or any view of it, such as a duplicate or a slice, after
+     * {@code onNext} returns, and must not pass it to another thread. Data that must outlive the callback has to be copied.
+     *
+     * <p>The SDK still copies the body when an {@link software.amazon.awssdk.core.interceptor.ExecutionInterceptor} replaces
+     * the response publisher, or when the HTTP client cannot lend buffers.
+     *
+     * @return {@code true} if body buffers may become invalid as soon as each {@code onNext} call returns; the default is
+     * {@code false}
+     */
+    default boolean consumesResponseBodySynchronously() {
+        return false;
+    }
+
+    /**
      * Initial call to enable any setup required before the response is handled.
      * <p>
      * Note that this will be called for each request attempt, up to the number of retries allowed by the configured

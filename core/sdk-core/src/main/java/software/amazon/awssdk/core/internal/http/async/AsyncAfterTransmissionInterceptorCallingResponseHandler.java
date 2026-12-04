@@ -61,6 +61,11 @@ public final class AsyncAfterTransmissionInterceptorCallingResponseHandler<T> im
     }
 
     @Override
+    public boolean consumesResponseBodySynchronously() {
+        return delegate.consumesResponseBodySynchronously();
+    }
+
+    @Override
     public void onStream(Publisher<ByteBuffer> publisher) {
         delegate.onStream(publisher);
     }
