@@ -85,6 +85,7 @@ public class HandlerPublisher<T> extends ChannelDuplexHandler implements Publish
     private volatile Subscriber<? super T> subscriber;
     private ChannelHandlerContext ctx;
     private long outstandingDemand = 0;
+    private volatile boolean autoReadEnabledForDemand;
     private Throwable noSubscriberError;
 
     /**
@@ -128,6 +129,20 @@ public class HandlerPublisher<T> extends ChannelDuplexHandler implements Publish
      */
     protected void requestDemand() {
         ctx.read();
+    }
+
+    /**
+     * Override to let the channel read continuously while the subscriber has requested an unbounded number of elements.
+     *
+     * When this returns true and the channel does not already read automatically, the publisher enables
+     * {@link io.netty.channel.ChannelOption#AUTO_READ} once the demand becomes unbounded, and disables it again when the
+     * stream terminates or is cancelled. This avoids re-registering read interest after every read. Only return true if
+     * every message read while auto-read is enabled belongs to this publisher's stream.
+     *
+     * By default, this returns false.
+     */
+    protected boolean autoReadOnUnboundedDemand() {
+        return false;
     }
 
     enum State {
@@ -321,11 +336,29 @@ public class HandlerPublisher<T> extends ChannelDuplexHandler implements Publish
                     outstandingDemand = Long.MAX_VALUE;
                 }
             }
+            if (outstandingDemand == Long.MAX_VALUE && state != HandlerPublisher.State.DRAINING) {
+                enableAutoReadForDemand();
+            }
             return true;
         }
     }
 
+    private void enableAutoReadForDemand() {
+        if (!autoReadEnabledForDemand && !ctx.channel().config().isAutoRead() && autoReadOnUnboundedDemand()) {
+            autoReadEnabledForDemand = true;
+            ctx.channel().config().setAutoRead(true);
+        }
+    }
+
+    private void disableAutoReadForDemand() {
+        if (autoReadEnabledForDemand) {
+            autoReadEnabledForDemand = false;
+            ctx.channel().config().setAutoRead(false);
+        }
+    }
+
     private void illegalDemand() {
+        disableAutoReadForDemand();
         cleanup();
         subscriber.onError(new IllegalArgumentException("Request for 0 or negative elements in violation of Section 3.9 "
                                                         + "of the Reactive Streams specification"));
@@ -350,6 +383,7 @@ public class HandlerPublisher<T> extends ChannelDuplexHandler implements Publish
     }
 
     private void receivedCancel() {
+        disableAutoReadForDemand();
         switch (state) {
             case BUFFERING:
             case DEMANDING:
@@ -399,6 +433,7 @@ public class HandlerPublisher<T> extends ChannelDuplexHandler implements Publish
 
     private void publishMessage(Object message) {
         if (COMPLETE.equals(message)) {
+            disableAutoReadForDemand();
             subscriber.onComplete();
             state = HandlerPublisher.State.DONE;
         } else {
@@ -436,6 +471,7 @@ public class HandlerPublisher<T> extends ChannelDuplexHandler implements Publish
     }
 
     private void complete() {
+        disableAutoReadForDemand();
         switch (state) {
             case NO_SUBSCRIBER:
             case BUFFERING:
@@ -458,6 +494,7 @@ public class HandlerPublisher<T> extends ChannelDuplexHandler implements Publish
 
     @Override
     public void exceptionCaught(ChannelHandlerContext ctx, Throwable cause) throws Exception {
+        disableAutoReadForDemand();
         switch (state) {
             case NO_SUBSCRIBER:
                 noSubscriberError = cause;

@@ -1,0 +1,6 @@
+{
+    "type": "perf-improvement",
+    "category": "Netty NIO HTTP Client",
+    "description": "Improved HTTP/1.1 response body throughput when the subscriber requests an unbounded number of elements, by letting the connection read continuously instead of re-registering read interest after every read.",
+    "contributor": "binmahone"
+}

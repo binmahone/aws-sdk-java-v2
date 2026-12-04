@@ -15,6 +15,7 @@
 
 package software.amazon.awssdk.http.nio.netty.internal.nrs;
 
+import static software.amazon.awssdk.http.nio.netty.internal.ChannelAttributeKey.PROTOCOL_FUTURE;
 import static software.amazon.awssdk.http.nio.netty.internal.ChannelAttributeKey.STREAMING_COMPLETE_KEY;
 
 import io.netty.channel.ChannelDuplexHandler;
@@ -29,9 +30,11 @@ import io.netty.handler.codec.http.LastHttpContent;
 import io.netty.util.ReferenceCountUtil;
 import java.util.LinkedList;
 import java.util.Queue;
+import java.util.concurrent.CompletableFuture;
 import org.reactivestreams.Publisher;
 import org.reactivestreams.Subscriber;
 import software.amazon.awssdk.annotations.SdkInternalApi;
+import software.amazon.awssdk.http.Protocol;
 import software.amazon.awssdk.http.nio.netty.internal.utils.NettyClientLogger;
 
 /**
@@ -147,6 +150,17 @@ abstract class HttpStreamsHandler<InT extends HttpMessage, OutT extends HttpMess
     protected void bodyRequested(ChannelHandlerContext ctx) {
     }
 
+    private static boolean isHttp11(ChannelHandlerContext ctx) {
+        // HTTP/2 streams are child channels; only a parentless channel carries an HTTP/1.1 connection.
+        if (ctx.channel().parent() != null) {
+            return false;
+        }
+        CompletableFuture<Protocol> protocol = ctx.channel().attr(PROTOCOL_FUTURE).get();
+        return protocol != null
+               && !protocol.isCompletedExceptionally()
+               && protocol.getNow(null) == Protocol.HTTP1_1;
+    }
+
     @Override
     public void channelRead(final ChannelHandlerContext ctx, Object msg) throws Exception {
 
@@ -193,6 +207,12 @@ abstract class HttpStreamsHandler<InT extends HttpMessage, OutT extends HttpMess
                     protected void requestDemand() {
                         bodyRequested(ctx);
                         super.requestDemand();
+                    }
+
+                    @Override
+                    protected boolean autoReadOnUnboundedDemand() {
+                        // An HTTP/1.1 connection carries one response at a time, so every read belongs to this body.
+                        return isHttp11(ctx);
                     }
                 };
 

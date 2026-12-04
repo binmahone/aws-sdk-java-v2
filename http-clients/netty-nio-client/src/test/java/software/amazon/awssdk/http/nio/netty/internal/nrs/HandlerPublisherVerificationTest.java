@@ -51,16 +51,20 @@ public class HandlerPublisherVerificationTest extends PublisherVerification<Long
     private final int publishInitial;
     // Whether we should use scheduled publishing (with a small delay)
     private final boolean scheduled;
+    // Whether the publisher may enable channel auto-read for unbounded demand
+    private final boolean autoReadOnUnboundedDemand;
 
     private ScheduledExecutorService executor;
     private DefaultEventLoopGroup eventLoop;
 
     @Factory(dataProvider = "data")
-    public HandlerPublisherVerificationTest(int batchSize, int publishInitial, boolean scheduled) {
+    public HandlerPublisherVerificationTest(int batchSize, int publishInitial, boolean scheduled,
+                                            boolean autoReadOnUnboundedDemand) {
         super(new TestEnvironment(2000, 200, 200));
         this.batchSize = batchSize;
         this.publishInitial = publishInitial;
         this.scheduled = scheduled;
+        this.autoReadOnUnboundedDemand = autoReadOnUnboundedDemand;
     }
 
     @DataProvider
@@ -70,10 +74,12 @@ public class HandlerPublisherVerificationTest extends PublisherVerification<Long
         final boolean defaultScheduled = false;
 
         return new Object[][] {
-            { defaultBatchSize, defaultPublishInitial, defaultScheduled },
-            { 1, defaultPublishInitial, defaultScheduled },
-            { defaultBatchSize, 0, defaultScheduled },
-            { defaultBatchSize, defaultPublishInitial, true }
+            { defaultBatchSize, defaultPublishInitial, defaultScheduled, false },
+            { 1, defaultPublishInitial, defaultScheduled, false },
+            { defaultBatchSize, 0, defaultScheduled, false },
+            { defaultBatchSize, defaultPublishInitial, true, false },
+            { defaultBatchSize, defaultPublishInitial, defaultScheduled, true },
+            { defaultBatchSize, 0, true, true }
         };
     }
 
@@ -114,7 +120,12 @@ public class HandlerPublisherVerificationTest extends PublisherVerification<Long
         channel.config().setAutoRead(false);
         ChannelFuture registered = eventLoop.register(channel);
 
-        final HandlerPublisher<Long> publisher = new HandlerPublisher<>(registered.channel().eventLoop(), Long.class);
+        final HandlerPublisher<Long> publisher = new HandlerPublisher<Long>(registered.channel().eventLoop(), Long.class) {
+            @Override
+            protected boolean autoReadOnUnboundedDemand() {
+                return autoReadOnUnboundedDemand;
+            }
+        };
 
         registered.addListener(new ChannelFutureListener() {
             @Override
@@ -152,7 +163,8 @@ public class HandlerPublisherVerificationTest extends PublisherVerification<Long
         } catch (Throwable t) {
             // CI is failing here, but maven doesn't tell us which parameters failed
             System.out.println("Stochastic test failed with parameters batchSize=" + batchSize +
-                               " publishInitial=" + publishInitial + " scheduled=" + scheduled);
+                               " publishInitial=" + publishInitial + " scheduled=" + scheduled +
+                               " autoReadOnUnboundedDemand=" + autoReadOnUnboundedDemand);
             throw t;
         }
     }
