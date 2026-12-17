@@ -344,9 +344,21 @@ public class ResponseHandler extends SimpleChannelInboundHandler<HttpObject> {
                 }
 
                 private void lendContent(HttpContent httpContent) {
+                    ByteBuf content = httpContent.content();
+                    if (content.nioBufferCount() != 1) {
+                        ByteBuffer byteBuffer =
+                            tryCatchFinally(() -> copyToByteBuffer(content),
+                                            this::onError,
+                                            httpContent::release);
+                        if (byteBuffer != null) {
+                            tryCatch(() -> subscriber.onNext(byteBuffer),
+                                     this::notifyError);
+                        }
+                        return;
+                    }
                     // The handler promised not to use the buffer after onNext returns, so it is released only then.
                     try {
-                        ByteBuffer byteBuffer = httpContent.content().nioBuffer();
+                        ByteBuffer byteBuffer = content.nioBuffer();
                         tryCatch(() -> subscriber.onNext(byteBuffer),
                                  this::notifyError);
                     } catch (Throwable t) {

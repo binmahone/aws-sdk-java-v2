@@ -17,7 +17,10 @@ package software.amazon.awssdk.http.nio.netty.internal;
 
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -28,6 +31,7 @@ import static software.amazon.awssdk.http.nio.netty.internal.ChannelAttributeKey
 
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufAllocator;
+import io.netty.buffer.CompositeByteBuf;
 import io.netty.buffer.EmptyByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelHandlerContext;
@@ -366,6 +370,61 @@ public class PublisherAdapterTest {
         assertThat(content.refCnt()).isZero();
         verify(responseHandler).onError(failure);
         assertThat(executeFuture).isCompletedExceptionally();
+    }
+
+    @Test
+    public void lendingHandler_whenContentHasNoBackingNioBuffer_copiesBeforeRelease() {
+        when(responseHandler.consumesResponseBodySynchronously()).thenReturn(true);
+        ByteBuf underlying = Unpooled.directBuffer(4).writeBytes(new byte[] {1, 2, 3, 4});
+        ByteBuf noNioBuffer = mock(ByteBuf.class);
+        when(noNioBuffer.nioBufferCount()).thenReturn(0);
+        when(noNioBuffer.readableBytes()).thenAnswer(inv -> underlying.readableBytes());
+        when(noNioBuffer.readerIndex()).thenAnswer(inv -> underlying.readerIndex());
+        when(noNioBuffer.getBytes(anyInt(), any(ByteBuffer.class))).thenAnswer(inv -> {
+            underlying.getBytes(inv.getArgument(0, Integer.class), inv.getArgument(1, ByteBuffer.class));
+            return noNioBuffer;
+        });
+        when(noNioBuffer.refCnt()).thenAnswer(inv -> underlying.refCnt());
+        when(noNioBuffer.release()).thenAnswer(inv -> underlying.release());
+
+        RecordingSubscriber subscriber = subscribe(noNioBuffer);
+
+        verify(noNioBuffer, never()).nioBuffer();
+        assertThat(subscriber.refCountsDuringOnNext).containsExactly(0);
+        assertThat(subscriber.directBuffers).containsExactly(false);
+        assertThat(subscriber.bytes).containsExactly(new byte[] {1, 2, 3, 4});
+        assertThat(subscriber.isCompleted).isTrue();
+        assertThat(underlying.refCnt()).isZero();
+    }
+
+    @Test
+    public void lendingHandler_whenCompositeBufferWithSingleDemand_emitsSingleChunkAndReleasesComponents() {
+        when(responseHandler.consumesResponseBodySynchronously()).thenReturn(true);
+        ByteBuf first = Unpooled.directBuffer(2).writeBytes(new byte[] {1, 2});
+        ByteBuf second = Unpooled.directBuffer(2).writeBytes(new byte[] {3, 4});
+        CompositeByteBuf composite = Unpooled.compositeBuffer();
+        composite.addComponents(true, first, second);
+
+        StreamedHttpResponse streamedResponse =
+            new DefaultStreamedHttpResponse(HttpVersion.HTTP_1_1, HttpResponseStatus.OK,
+                                            Flowable.just(new DefaultHttpContent(composite)));
+        ResponseHandler.PublisherAdapter publisherAdapter =
+            new ResponseHandler.PublisherAdapter(streamedResponse, ctx, requestContext, executeFuture);
+        RecordingSubscriber subscriber = new RecordingSubscriber(composite) {
+            @Override
+            public void onSubscribe(Subscription subscription) {
+                subscription.request(1);
+            }
+        };
+        publisherAdapter.subscribe(subscriber);
+
+        assertThat(subscriber.refCountsDuringOnNext).containsExactly(0);
+        assertThat(subscriber.directBuffers).containsExactly(false);
+        assertThat(subscriber.bytes).containsExactly(new byte[] {1, 2, 3, 4});
+        assertThat(subscriber.isCompleted).isTrue();
+        assertThat(composite.refCnt()).isZero();
+        assertThat(first.refCnt()).isZero();
+        assertThat(second.refCnt()).isZero();
     }
 
     private RecordingSubscriber subscribe(ByteBuf content) {
