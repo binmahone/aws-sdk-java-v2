@@ -19,8 +19,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static software.amazon.awssdk.http.nio.netty.internal.ChannelAttributeKey.PROTOCOL_FUTURE;
 
 import io.netty.buffer.Unpooled;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.handler.codec.http.DefaultFullHttpRequest;
+import io.netty.handler.codec.http.DefaultHttpContent;
 import io.netty.handler.codec.http.DefaultHttpResponse;
 import io.netty.handler.codec.http.DefaultLastHttpContent;
 import io.netty.handler.codec.http.HttpContent;
@@ -32,6 +35,7 @@ import io.netty.util.ReferenceCountUtil;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -149,6 +153,74 @@ class HandlerPublisherAutoReadTest {
         subscribeToResponseBody(Protocol.HTTP2);
 
         assertThat(channel.config().isAutoRead()).isFalse();
+    }
+
+    @Test
+    void channelReadComplete_whenAutoReadEnabledForDemand_doesNotIssueRedundantRead() {
+        AtomicInteger outboundReads = new AtomicInteger();
+        channel.pipeline().addLast(new ChannelOutboundHandlerAdapter() {
+            @Override
+            public void read(ChannelHandlerContext ctx) throws Exception {
+                outboundReads.incrementAndGet();
+                super.read(ctx);
+            }
+        });
+        subscribe(publisher(true), Long.MAX_VALUE);
+        int readsBeforeBody = outboundReads.get();
+
+        channel.pipeline().fireChannelRead("chunk-1");
+        channel.pipeline().fireChannelReadComplete();
+        channel.runPendingTasks();
+
+        // EmbeddedChannel itself reads once on fireChannelReadComplete when autoRead is true; HandlerPublisher must not add
+        // a second read via requestDemand().
+        assertThat(outboundReads.get() - readsBeforeBody).isLessThanOrEqualTo(1);
+    }
+
+    @Test
+    void httpStreamsClientHandler_whenKeepAliveConnectionReusedAfterUnboundedRead_preservesBoundedBackpressure() {
+        channel.attr(PROTOCOL_FUTURE).set(CompletableFuture.completedFuture(Protocol.HTTP1_1));
+        channel.pipeline().addLast(new HttpStreamsClientHandler());
+
+        // First request: unbounded demand turns autoRead on, then LastHttpContent restores autoRead=false.
+        StreamedHttpResponse firstStreamed = startResponse(3);
+        RecordingSubscriber<HttpContent> firstSubscriber = subscribe(firstStreamed, Long.MAX_VALUE);
+        assertThat(channel.config().isAutoRead()).isTrue();
+
+        channel.writeInbound(new DefaultLastHttpContent(Unpooled.wrappedBuffer(new byte[] {1, 2, 3})));
+        channel.runPendingTasks();
+        assertThat(firstSubscriber.completed).isTrue();
+        firstSubscriber.elements.forEach(ReferenceCountUtil::release);
+        assertThat(channel.config().isAutoRead()).isFalse();
+
+        // Second request on the same keep-alive channel: bounded demand(1) must keep autoRead disabled and buffer chunk 2.
+        StreamedHttpResponse secondStreamed = startResponse(6);
+        RecordingSubscriber<HttpContent> secondSubscriber = subscribe(secondStreamed, 1);
+        assertThat(channel.config().isAutoRead()).isFalse();
+
+        channel.writeInbound(new DefaultHttpContent(Unpooled.wrappedBuffer(new byte[] {4, 5, 6})));
+        channel.writeInbound(new DefaultLastHttpContent(Unpooled.wrappedBuffer(new byte[] {7, 8, 9})));
+        channel.runPendingTasks();
+
+        assertThat(secondSubscriber.elements).hasSize(1);
+        assertThat(secondSubscriber.completed).isFalse();
+
+        secondSubscriber.subscription.request(2);
+        channel.runPendingTasks();
+
+        assertThat(secondSubscriber.elements).hasSize(2);
+        assertThat(secondSubscriber.completed).isTrue();
+        secondSubscriber.elements.forEach(ReferenceCountUtil::release);
+    }
+
+    private StreamedHttpResponse startResponse(int contentLength) {
+        channel.writeOutbound(new DefaultFullHttpRequest(HttpVersion.HTTP_1_1, HttpMethod.GET, "/"));
+        ReferenceCountUtil.release(channel.readOutbound());
+
+        DefaultHttpResponse response = new DefaultHttpResponse(HttpVersion.HTTP_1_1, HttpResponseStatus.OK);
+        response.headers().set(HttpHeaderNames.CONTENT_LENGTH, contentLength);
+        channel.writeInbound(response);
+        return channel.readInbound();
     }
 
     private HandlerPublisher<String> publisher(boolean autoReadAllowed) {

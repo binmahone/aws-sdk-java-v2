@@ -455,7 +455,7 @@ public class HandlerPublisher<T> extends ChannelDuplexHandler implements Publish
 
     @Override
     public void channelReadComplete(ChannelHandlerContext ctx) throws Exception {
-        if (state == HandlerPublisher.State.DEMANDING) {
+        if (state == HandlerPublisher.State.DEMANDING && !autoReadEnabledForDemand) {
             requestDemand();
         }
     }
